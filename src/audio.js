@@ -14,6 +14,7 @@ export function createAudio({ enabled = true } = {}) {
   let noise = null;
   let bus = null; // 曲ごとの出力。止めるときにまとめて消す
   let layerNodes = {}; // 楽器の層ごとの音量。drums以外は盛り上がりに応じて入り・抜ける
+  let clickBus = null; // 補正用クリックの出力
   let cur = null; // いま発音中の音の出力先（層のノード）
   let song = null;
   let songStart = 0;
@@ -177,6 +178,29 @@ export function createAudio({ enabled = true } = {}) {
       }
     },
     playLead,
+    /**
+     * 補正用のクリックを予約して、その時刻（オーディオの時計）の配列を返す。
+     * 最初の leadClicks 個は低い音（慣れるための測らないクリック）。
+     */
+    startClicks(startAt, intervalSec, count, leadClicks) {
+      this.stopClicks();
+      if (!ctx) return Array.from({ length: count }, (_, i) => startAt + i * intervalSec);
+      clickBus = ctx.createGain();
+      clickBus.connect(master);
+      const times = [];
+      for (let i = 0; i < count; i++) {
+        const t = startAt + i * intervalSec;
+        times.push(t);
+        cur = clickBus;
+        tone({ type: 'square', freq: i < leadClicks ? 660 : 1320, t, dur: 0.07, peak: 0.3, attack: 0.001 });
+        cur = null;
+      }
+      return times;
+    },
+    stopClicks() {
+      if (clickBus) clickBus.disconnect();
+      clickBus = null;
+    },
     suspend: () => (ctx && ctx.state === 'running' ? ctx.suspend() : Promise.resolve()),
     resume: () => (ctx && ctx.state === 'suspended' ? ctx.resume() : Promise.resolve()),
     setEnabled(on) {

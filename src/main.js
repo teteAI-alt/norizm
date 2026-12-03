@@ -5,6 +5,7 @@ import { Session } from './core/session.js';
 import { applyResult } from './core/records.js';
 import { milestoneAt } from './core/layers.js';
 import { beatPhase, beatPulse } from './core/beat.js';
+import { estimateOffset, clampOffset } from './core/calibration.js';
 import { createAudio } from './audio.js';
 import { createRenderer, JUDGE_COLOR } from './render.js';
 import { platform } from './platform.js';
@@ -16,7 +17,7 @@ const audio = createAudio({ enabled: platform.audio.isEnabled() });
 platform.audio.onChange((on) => audio.setEnabled(on));
 const renderer = createRenderer($('cv'));
 
-// phase: title | starting | playing | paused | over
+// phase: title | calibrating | starting | playing | paused | over
 let phase = 'title';
 let song = null;
 let session = null;
@@ -29,6 +30,7 @@ const pulses = [];
 const particles = [];
 const banners = [];
 let layerKey = '';
+let calib = null; // {clicks, taps, endAt, done}
 
 const randomSeed = () => {
   const a = new Uint32Array(1);
@@ -43,6 +45,62 @@ const show = (id, on) => $(id).classList.toggle('hidden', !on);
 function refreshTitle() {
   $('best').textContent = platform.save.get().bestScore;
   $('sound').textContent = `SOUND: ${platform.audio.isEnabled() ? 'ON' : 'OFF'}`;
+  $('calib-open').textContent = `TIMING: ${fmtMs(platform.save.get().calibrationMs)}`;
+}
+const fmtMs = (ms) => `${ms > 0 ? '+' : ''}${ms}ms`;
+
+// ---------- タイミング補正 ----------
+const C = CONFIG.calibration;
+function setCalibValue(ms) {
+  const v = clampOffset(ms);
+  platform.save.update({ calibrationMs: v });
+  $('calib-value').textContent = fmtMs(v);
+}
+
+function beginCalibRun() {
+  const start = audio.now() + 0.8;
+  const clicks = audio.startClicks(start, C.intervalSec, C.leadClicks + C.tapClicks, C.leadClicks);
+  calib = { clicks, taps: [], endAt: clicks[clicks.length - 1] + 0.4, done: false };
+  $('calib-msg').textContent = `クリックに合わせてタップ（最初の${C.leadClicks}回は練習）`;
+}
+
+async function openCalibration() {
+  if (phase !== 'title') return;
+  phase = 'calibrating';
+  show('title', false);
+  show('calib', true);
+  await audio.unlock();
+  audio.setEnabled(true); // 音がOFFでも、補正のあいだはクリックを鳴らす
+  setCalibValue(platform.save.get().calibrationMs);
+  beginCalibRun();
+}
+
+function closeCalibration() {
+  if (phase !== 'calibrating') return;
+  audio.stopClicks();
+  audio.setEnabled(platform.audio.isEnabled());
+  calib = null;
+  phase = 'title';
+  show('calib', false);
+  show('title', true);
+  refreshTitle();
+}
+
+function onCalibTap(eventTimeStamp) {
+  if (!calib || calib.done) return;
+  calib.taps.push(audio.timeAtEvent(eventTimeStamp));
+  $('calib-msg').textContent = `TAP ${calib.taps.length}`;
+}
+
+function finishCalibRun() {
+  calib.done = true;
+  const r = estimateOffset(calib.taps, calib.clicks.slice(C.leadClicks), C);
+  if (r) {
+    setCalibValue(r.offsetMs);
+    $('calib-msg').textContent = `測定結果: ${fmtMs(r.offsetMs)}（${r.used}回、ばらつき ±${r.spreadMs}ms）`;
+  } else {
+    $('calib-msg').textContent = 'うまく測れませんでした。もう一度（クリックに合わせて、一定のリズムで）';
+  }
 }
 
 async function startGame() {
@@ -131,6 +189,7 @@ stage.addEventListener(
     if (e.target.closest('button')) return;
     e.preventDefault();
     if (phase === 'playing') onTap(e.timeStamp);
+    else if (phase === 'calibrating') onCalibTap(e.timeStamp);
     else if (phase === 'over') onRetryInput();
   },
   { passive: false },
@@ -142,10 +201,21 @@ window.addEventListener('keydown', (e) => {
   if (e.code !== 'Space' || e.repeat) return;
   e.preventDefault();
   if (phase === 'playing') onTap(e.timeStamp);
+  else if (phase === 'calibrating') onCalibTap(e.timeStamp);
   else if (phase === 'over') onRetryInput();
   else if (phase === 'title') startGame();
 });
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'Space') e.preventDefault(); // フォーカス中のボタンがSpaceで押されないように
+});
 $('play').addEventListener('click', startGame);
+$('calib-open').addEventListener('click', openCalibration);
+$('calib-done').addEventListener('click', closeCalibration);
+$('calib-retry').addEventListener('click', beginCalibRun);
+$('calib-minus').addEventListener('click', () => setCalibValue(platform.save.get().calibrationMs - C.stepMs));
+$('calib-plus').addEventListener('click', () => setCalibValue(platform.save.get().calibrationMs + C.stepMs));
+$('calib-reset').addEventListener('click', () => setCalibValue(C.defaultMs));
+for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => b.blur());
 $('sound').addEventListener('click', () => {
   platform.audio.setEnabled(!platform.audio.isEnabled());
   refreshTitle();
@@ -199,6 +269,11 @@ function frame() {
   }
   const pulse = song && phase === 'playing' ? beatPulse(beatPhase(song, t)) : 0;
   const level = session ? session.energy.level() : 0;
+  if (phase === 'calibrating' && calib) {
+    const now = audio.now();
+    $('calib-dot').classList.toggle('on', calib.clicks.some((c) => now >= c && now < c + 0.09));
+    if (!calib.done && now > calib.endAt) finishCalibRun();
+  }
   renderer.draw({ phase, songTime: t, song, session, popups, pulses, particles, banners, pulse, level, wall });
 }
 

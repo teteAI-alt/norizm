@@ -17,6 +17,7 @@
       <button id="play" type="button">PLAY</button>
       <p class="best">BEST SCORE <span id="best">0</span></p>
       <button id="sound" class="sub" type="button">SOUND: ON</button>
+      <button id="calib-open" class="sub" type="button">TIMING: 0ms</button>
     </section>
 
     <section id="over" class="overlay hidden">
@@ -30,6 +31,21 @@
       </div>
       <div class="retry locked" id="retry">TAP TO RETRY</div>
       <div class="seed" id="over-seed"></div>
+    </section>
+
+    <section id="calib" class="overlay hidden">
+      <h2>TIMING</h2>
+      <div id="calib-dot"></div>
+      <p id="calib-msg" class="row">クリックに合わせて、画面のどこでもタップ</p>
+      <div id="calib-value">0 ms</div>
+      <div class="adjust">
+        <button id="calib-minus" class="sub" type="button">−5</button>
+        <button id="calib-reset" class="sub" type="button">RESET</button>
+        <button id="calib-plus" class="sub" type="button">+5</button>
+      </div>
+      <p class="row hint">＋は「タップが遅れている」ときに増やします（音や表示が遅れる端末・ワイヤレスイヤホン）</p>
+      <button id="calib-retry" class="sub" type="button">MEASURE AGAIN</button>
+      <button id="calib-done" type="button">DONE</button>
     </section>
 
     <section id="pause" class="overlay hidden">

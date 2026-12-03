@@ -36,3 +36,10 @@ button.sub { border-color: var(--purple); box-shadow: 0 0 8px var(--purple); pad
 #pause { background: rgba(0,0,0,.6); }
 #pause-text { font-size: clamp(56px, 20vw, 96px); font-weight: 800; color: var(--cyan);
   text-shadow: 0 0 18px var(--cyan); }
+#calib { background: rgba(0,0,0,.82); }
+#calib-dot { width: 64px; height: 64px; border-radius: 50%; border: 3px solid var(--blue); transition: all .06s; }
+#calib-dot.on { background: var(--cyan); border-color: var(--cyan); box-shadow: 0 0 28px var(--cyan); }
+#calib-value { font-size: 40px; font-weight: 800; }
+#calib .row { color: #9fb3ff; font-size: 14px; letter-spacing: .06em; margin: 0; }
+#calib .hint { font-size: 11px; color: #667; max-width: 280px; }
+.adjust { display: flex; gap: 10px; }

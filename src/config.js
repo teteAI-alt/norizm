@@ -89,8 +89,19 @@ export const CONFIG = deepFreeze({
     songFadeSec: 0.35,
   },
 
-  // --- タイミング補正（STEP 4で調整UIを付ける。値の保存と適用の経路だけ用意済み）
-  calibration: { defaultMs: 0, minMs: -300, maxMs: 300 },
+  // --- タイミング補正（スマートフォンやワイヤレスイヤホンの遅れを打ち消す）
+  calibration: {
+    defaultMs: 0, // 正の値＝音や表示が遅れて届く分だけ、タップ時刻を早める
+    minMs: -300,
+    maxMs: 300,
+    stepMs: 5, // 手動調整の1回ぶん
+    intervalSec: 0.6, // 補正用のクリックの間隔
+    leadClicks: 4, // 慣れるための、測らない最初のクリック数
+    tapClicks: 12, // 測るクリック数
+    minTaps: 6, // これ未満しか使えなければやり直し
+    pairWindowMs: 250, // クリックの前後これ以内のタップだけを、そのクリックへのタップとみなす
+    outlierMs: 100, // 中央値からこれ以上外れたタップは除く
+  },
 
   // --- 保存
   storage: { key: 'norizm.save.v1' },
