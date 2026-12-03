@@ -1,6 +1,7 @@
 // Canvas描画。ゲームの状態は読むだけで、変えない。時刻は呼び出し側が渡す曲の時刻（オーディオの時計）。
 // 光とリングは常に最前面ではっきり見えるよう、背景や粒子は控えめに描く。強い点滅はしない。
 import { CONFIG } from './config.js';
+import { ringLayout } from './core/layout.js';
 
 const NEON = ['#19f3ff', '#3a7bff', '#9b5cff', '#ff3df2'];
 const JUDGE_COLOR = { PERFECT: '#19f3ff', GREAT: '#9b5cff', GOOD: '#3a7bff', MISS: '#ff4d6d' };
@@ -34,17 +35,22 @@ export function createRenderer(canvas) {
     g.globalAlpha = 1;
   }
 
+  const frac = (x) => x - Math.floor(x);
+
   /**
-   * @param v {{phase:string, songTime:number, song?:object, session?:object, popups:object[], pulses:object[], wall:number}}
+   * @param v {{phase:string, rings:1|2, songTime:number, song?:object, session?:object, popups:object[], pulses:object[],
+   *            particles:object[], banners:object[], taps:number[], pulse:number, level:number, wall:number}}
    */
   function draw(v) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     const u = Math.min(W, H);
+    const layout = ringLayout(W, H, v.rings || 1);
+    const rings = layout.rings;
     const cx = W / 2;
-    const cy = H * 0.5;
-    const ringR = u * 0.16;
-    const spawnR = u * 0.47;
+    const cy = rings.reduce((a, r) => a + r.y, 0) / rings.length;
+    const ringR = rings[0].r;
+    const two = layout.fromAbove;
 
     // 背景: 盛り上がり(エネルギー)で色が青→紫→マゼンタに寄り、拍に合わせてゆっくり明るさが揺れる
     const pulse = v.pulse || 0;
@@ -57,25 +63,35 @@ export function createRenderer(canvas) {
     g.fillStyle = grad;
     g.fillRect(0, 0, W, H);
 
-    // リング（拍に合わせて少し太く・明るくなる）
-    g.lineWidth = Math.max(3, u * 0.012) * (1 + pulse * CONFIG.fx.beatGlow);
-    g.strokeStyle = '#19f3ff';
-    glow('#19f3ff', 14 + 16 * pulse * CONFIG.fx.beatGlow * 2);
-    g.beginPath();
-    g.arc(cx, cy, ringR, 0, Math.PI * 2);
-    g.stroke();
+    // リング（拍に合わせて少し太く・明るくなる。叩いた瞬間は、パッドのように一瞬ふくらんで光る）
+    rings.forEach((ring, i) => {
+      const press = v.taps && v.taps[i] ? Math.max(0, 1 - (v.wall - v.taps[i]) / 160) : 0;
+      if (two) {
+        g.fillStyle = `rgba(25,243,255,${0.05 + 0.2 * press})`;
+        g.beginPath();
+        g.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.lineWidth = Math.max(3, u * 0.012) * (1 + pulse * CONFIG.fx.beatGlow + press * 0.6);
+      g.strokeStyle = '#19f3ff';
+      glow('#19f3ff', 14 + 16 * pulse * CONFIG.fx.beatGlow * 2 + 14 * press);
+      g.beginPath();
+      g.arc(ring.x, ring.y, ring.r * (1 + press * 0.05), 0, Math.PI * 2);
+      g.stroke();
+    });
     // 波紋（PERFECTは大きく2重）
     for (const p of v.pulses) {
+      const ring = rings[p.lane || 0] || rings[0];
       const k = (v.wall - p.born) / (p.big ? CONFIG.fx.rippleMs : 350);
       if (k < 0 || k > 1) continue;
-      for (let ring = 0; ring < (p.big ? 2 : 1); ring++) {
-        const kk = k - ring * 0.2;
+      for (let n = 0; n < (p.big ? 2 : 1); n++) {
+        const kk = k - n * 0.2;
         if (kk < 0) continue;
         g.globalAlpha = (1 - kk) * 0.8;
         g.strokeStyle = p.color;
         g.lineWidth = 3;
         g.beginPath();
-        g.arc(cx, cy, ringR * (1 + kk * (p.big ? 1.1 : 0.5)), 0, Math.PI * 2);
+        g.arc(ring.x, ring.y, ring.r * (1 + kk * (p.big ? 1.1 : 0.5)), 0, Math.PI * 2);
         g.stroke();
       }
       g.globalAlpha = 1;
@@ -83,13 +99,14 @@ export function createRenderer(canvas) {
     glow('transparent', 0);
     // 粒子
     for (const p of v.particles) {
+      const ring = rings[p.lane || 0] || rings[0];
       const k = (v.wall - p.born) / p.life;
       if (k < 0 || k > 1) continue;
-      const d = ringR + p.speed * u * k;
+      const d = ring.r + p.speed * u * k;
       g.globalAlpha = (1 - k) * 0.9;
       g.fillStyle = p.color;
       g.beginPath();
-      g.arc(cx + Math.cos(p.angle) * d, cy + Math.sin(p.angle) * d, u * 0.008 * (1 - k * 0.5), 0, Math.PI * 2);
+      g.arc(ring.x + Math.cos(p.angle) * d, ring.y + Math.sin(p.angle) * d, u * 0.008 * (1 - k * 0.5), 0, Math.PI * 2);
       g.fill();
     }
     g.globalAlpha = 1;
@@ -107,10 +124,14 @@ export function createRenderer(canvas) {
         if (dt > approach) break;
         const missed = st === 'MISS';
         if (dt < -0.4) continue;
-        const r = Math.max(ringR * 0.25, ringR + (spawnR - ringR) * (dt / approach));
-        const ang = n.id * 2.399963 + (song.seed % 360) * 0.0174533;
-        const x = cx + Math.cos(ang) * r;
-        const y = cy + Math.sin(ang) * r;
+        const ring = rings[n.lane || 0] || rings[0];
+        const r = Math.max(ring.r * 0.25, ring.r + (layout.spawnR - ring.r) * (dt / approach));
+        // 1リング: あらゆる方向から。2リング: 上から（指で隠れにくい）
+        const ang = two
+          ? -Math.PI / 2 + (frac(n.id * 0.618034) - 0.5) * 0.6
+          : n.id * 2.399963 + (song.seed % 360) * 0.0174533;
+        const x = ring.x + Math.cos(ang) * r;
+        const y = ring.y + Math.sin(ang) * r;
         const fadeIn = Math.min(1, (approach - dt) / 0.25);
         const fadeOut = dt < 0 ? Math.max(0, 1 + dt / 0.4) : 1;
         g.globalAlpha = fadeIn * fadeOut * (missed ? 0.5 : 1);
@@ -135,8 +156,9 @@ export function createRenderer(canvas) {
       // HUD
       text(String(session.score), cx, u * 0.12, u * 0.09, '#fff');
       if (session.combo > 1) {
-        text(`${session.combo}`, cx, cy - ringR * 2.4, u * 0.08, '#ff3df2');
-        text('COMBO', cx, cy - ringR * 2.4 + u * 0.06, u * 0.032, '#9b5cff');
+        const comboY = two ? H * 0.2 : cy - ringR * 2.4;
+        text(`${session.combo}`, cx, comboY, u * 0.08, '#ff3df2');
+        text('COMBO', cx, comboY + u * 0.06, u * 0.032, '#9b5cff');
       }
       for (let i = 0; i < CONFIG.life.maxMiss; i++) {
         const lost = i < session.misses;
@@ -152,7 +174,8 @@ export function createRenderer(canvas) {
       g.fillStyle = '#9b5cff';
       g.fillRect(0, 0, W * prog, 3);
       if (v.songTime < song.playStart && v.phase === 'playing') {
-        text('READY', cx, cy + ringR * 2.1, u * 0.06, '#19f3ff', 'center', 0.5 + 0.5 * Math.sin(v.wall / 120));
+        const readyY = two ? H * 0.36 : cy + ringR * 2.1;
+        text('READY', cx, readyY, u * 0.06, '#19f3ff', 'center', 0.5 + 0.5 * Math.sin(v.wall / 120));
       }
     }
 
@@ -163,7 +186,7 @@ export function createRenderer(canvas) {
         const on = act.has(l.id);
         g.fillStyle = on ? NEON[i % NEON.length] : '#222a44';
         glow(on ? NEON[i % NEON.length] : 'transparent', on ? 8 : 0);
-        g.fillRect(cx + (i - 1.5) * u * 0.09 - u * 0.03, H - u * 0.08, u * 0.06, u * 0.012);
+        g.fillRect(cx + (i - 1.5) * u * 0.09 - u * 0.03, H - u * 0.05, u * 0.06, u * 0.012);
       });
       glow('transparent', 0);
     }
@@ -174,21 +197,26 @@ export function createRenderer(canvas) {
       if (k < 0 || k > 1) continue;
       const scale = 1 + 0.25 * Math.max(0, 1 - k * 4);
       glow('#ff3df2', 20);
-      text(`${p.combo} COMBO`, cx, cy - ringR * 3.6, u * 0.085 * scale, '#fff', 'center', Math.min(1, (1 - k) * 2));
+      text(`${p.combo} COMBO`, cx, two ? H * 0.3 : cy - ringR * 3.6, u * 0.085 * scale, '#fff', 'center', Math.min(1, (1 - k) * 2));
       glow('transparent', 0);
     }
 
-    // 判定の表示
+    // 判定の表示（2リングでは、指で隠れないようリングの上に出す）
     for (const p of v.popups) {
       const k = (v.wall - p.born) / 650;
       if (k < 0 || k > 1) continue;
-      const y = cy + ringR * 1.7 - k * u * 0.04;
-      text(p.text, cx, y, u * 0.06, p.color, 'center', 1 - k * k);
-      if (p.sub) text(p.sub, cx, y + u * 0.05, u * 0.032, p.color, 'center', (1 - k) * 0.9);
+      const ring = rings[p.lane || 0] || rings[0];
+      const x = two ? ring.x : cx;
+      const y = two ? ring.y - ring.r * 1.7 - k * u * 0.04 : cy + ringR * 1.7 - k * u * 0.04;
+      text(p.text, x, y, u * 0.06, p.color, 'center', 1 - k * k);
+      if (p.sub) text(p.sub, x, y + u * 0.05, u * 0.032, p.color, 'center', (1 - k) * 0.9);
     }
   }
 
-  return { resize, draw };
+  /** 入力の当たり判定用に、いまの画面サイズでのリング配置を返す */
+  const layoutFor = (rings) => ringLayout(W, H, rings);
+
+  return { resize, draw, layoutFor };
 }
 
 export { JUDGE_COLOR };

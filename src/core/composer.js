@@ -55,7 +55,12 @@ function limitDensity(onsets, firstBar, lastBar, startCount, maxIncrease) {
   return result;
 }
 
-export function generateSong(seedInput, cfg = CONFIG) {
+/**
+ * @param seedInput 乱数の種
+ * @param cfg 設定
+ * @param opts.rings 1 または 2。2のとき、光に lane(0=左,1=右) が付き、終盤は左右同時の光も出る。
+ */
+export function generateSong(seedInput, cfg = CONFIG, { rings = 1 } = {}) {
   const seed = normalizeSeed(seedInput);
   const S = cfg.song;
   const C = cfg.chart;
@@ -132,7 +137,14 @@ export function generateSong(seedInput, cfg = CONFIG) {
   const pool = [];
   for (let m = LEAD_LOW; m <= LEAD_HIGH; m++) if (scalePcs.includes(m % 12)) pool.push(m);
   let pos = Math.max(0, pool.findIndex((m) => m % 12 === keyRoot && m >= 65)); // 主音の近くから
-  const notes = onsets.map((o, id) => {
+  const R = cfg.rings;
+  // 2リングの振り分け: 直前の数音の平均より高ければ右、低ければ左（音の動きに沿う）。
+  // 同じリングが maxRun 回続いたら必ず切り替える。序盤(introProgress)までは左だけ。
+  const recent = [];
+  let prevLane = 0;
+  let run = 0;
+  const rngTwin = createRng(seed, 'twin');
+  const base = onsets.map((o) => {
     const chordPcs = chordPitchClasses(keyRoot, progression[bars[o.bar].chordIndex]);
     if (o.strength >= 3) {
       const near = pool
@@ -145,8 +157,36 @@ export function generateSong(seedInput, cfg = CONFIG) {
       const step = rngMelody.weighted([-2, -1, 0, 1, 2], (s) => (s === 0 ? 1 : Math.abs(s) === 1 ? 3 : 1));
       pos = Math.min(pool.length - 1, Math.max(0, pos + step));
     }
-    return { id, time: o.time, midi: pool[pos], voice: 'lead', bar: o.bar, tick: o.tick };
+    const midi = pool[pos];
+    const progress = progressOf(bars[o.bar].playIndex, S.bars);
+    let lane = 0;
+    if (rings === 2 && progress >= R.introProgress) {
+      const mean = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : pos;
+      lane = pos > mean ? 1 : pos < mean ? 0 : 1 - prevLane;
+      if (lane === prevLane && run >= R.maxRun) lane = 1 - lane;
+    }
+    run = lane === prevLane ? run + 1 : 1;
+    prevLane = lane;
+    recent.push(pos);
+    if (recent.length > 4) recent.shift();
+    return { time: o.time, midi, voice: 'lead', lane, bar: o.bar, tick: o.tick, chordPcs };
   });
+  // 2リング: 終盤は、小節の頭に左右同時の光（もう1音）を足すことがある（1小節に最大1回）
+  const twins = [];
+  if (rings === 2) {
+    for (const n of base) {
+      if (n.tick !== 0) continue;
+      if (progressOf(bars[n.bar].playIndex, S.bars) < R.twinFrom) continue;
+      if (!rngTwin.chance(R.twinChance)) continue;
+      const cand = pool
+        .filter((m) => n.chordPcs.includes(m % 12) && (n.lane === 0 ? m > n.midi : m < n.midi))
+        .sort((a, b) => Math.abs(a - n.midi) - Math.abs(b - n.midi) || a - b);
+      if (cand.length) twins.push({ ...n, midi: cand[0], lane: 1 - n.lane });
+    }
+  }
+  const notes = [...base, ...twins]
+    .sort((a, b) => a.time - b.time || a.lane - b.lane)
+    .map(({ chordPcs, ...n }, id) => ({ id, ...n }));
 
   // --- 伴奏（常に鳴る土台。層が増える演出はSTEP 3）
   const backing = [];
@@ -198,6 +238,7 @@ export function generateSong(seedInput, cfg = CONFIG) {
 
   return {
     seed,
+    rings,
     key: { root: keyRoot, mode, scalePcs },
     progression,
     bpmStart,

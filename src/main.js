@@ -2,7 +2,8 @@
 import { CONFIG } from './config.js';
 import { generateSong } from './core/composer.js';
 import { Session } from './core/session.js';
-import { applyResult } from './core/records.js';
+import { applyResult, bestKeys } from './core/records.js';
+import { hitRing } from './core/layout.js';
 import { milestoneAt } from './core/layers.js';
 import { beatPhase, beatPulse } from './core/beat.js';
 import { estimateOffset, clampOffset } from './core/calibration.js';
@@ -30,6 +31,8 @@ const pulses = [];
 const particles = [];
 const banners = [];
 let layerKey = '';
+let rings = platform.save.get().rings; // 遊んでいるモード（1リング / 2リング）。タイトルの切り替えにも追従する
+const tapStamps = [0, 0]; // リングごとの最後にタップした時刻（見た目用）
 let calib = null; // {clicks, taps, endAt, done}
 
 const randomSeed = () => {
@@ -43,7 +46,9 @@ const show = (id, on) => $(id).classList.toggle('hidden', !on);
 
 // ---------- 画面 ----------
 function refreshTitle() {
-  $('best').textContent = platform.save.get().bestScore;
+  const sv = platform.save.get();
+  $('best').textContent = sv[bestKeys(sv.rings)[0]];
+  $('mode').textContent = `MODE: ${sv.rings} RING${sv.rings === 2 ? 'S' : ''}`;
   $('sound').textContent = `SOUND: ${platform.audio.isEnabled() ? 'ON' : 'OFF'}`;
   $('calib-open').textContent = `TIMING: ${fmtMs(platform.save.get().calibrationMs)}`;
 }
@@ -111,7 +116,8 @@ async function startGame() {
   await audio.unlock(); // 最初のタップの中で音を有効にする
   const seed = firstSeed ?? randomSeed();
   firstSeed = null;
-  song = generateSong(seed);
+  rings = platform.save.get().rings;
+  song = generateSong(seed, CONFIG, { rings });
   session = new Session(song, CONFIG);
   popups.length = 0;
   pulses.length = 0;
@@ -128,18 +134,18 @@ function finish() {
   phase = 'over';
   overAt = performance.now();
   const result = { score: session.score, maxCombo: session.maxCombo };
-  const { save, newBest } = applyResult(platform.save.get(), result);
+  const { save, newBest } = applyResult(platform.save.get(), result, rings);
   platform.save.update(save);
   platform.postScore(result.score);
   $('over-title').textContent = session.state === 'cleared' ? 'CLEAR!' : 'GAME OVER';
   $('over-score').textContent = session.score;
-  $('over-best').textContent = save.bestScore;
+  $('over-best').textContent = save[bestKeys(rings)[0]];
   $('over-combo').textContent = session.maxCombo;
   $('c-perfect').textContent = session.counts.PERFECT;
   $('c-great').textContent = session.counts.GREAT;
   $('c-good').textContent = session.counts.GOOD;
   $('c-miss').textContent = session.counts.MISS;
-  $('over-seed').textContent = `SEED ${song.seed}`;
+  $('over-seed').textContent = `SEED ${song.seed} · ${rings} RING${rings === 2 ? 'S' : ''}`;
   show('new-best', newBest);
   show('over', true);
   $('retry').classList.add('locked');
@@ -148,23 +154,25 @@ function finish() {
 }
 
 // ---------- 入力 ----------
-function onTap(eventTimeStamp) {
+/** lane: タップしたリング(0=左,1=右)。1リングは省略（画面のどこでも）。 */
+function onTap(eventTimeStamp, lane) {
   if (phase !== 'playing') return;
   // タップした時刻をオーディオの時計に換算して判定する（描画のタイミングは関係しない）
   const t = audio.timeAtEvent(eventTimeStamp) - songStart - platform.save.get().calibrationMs / 1000;
-  const r = session.tap(t);
+  const r = session.tap(t, lane);
   const wall = performance.now();
+  tapStamps[lane || 0] = wall;
   if (!r) {
-    pulses.push({ born: wall, color: '#3a7bff' });
+    pulses.push({ born: wall, color: '#3a7bff', lane });
     return;
   }
   audio.playLead(r.note.midi); // 成功した光の音だけが鳴る
   const color = JUDGE_COLOR[r.judgement];
-  pulses.push({ born: wall, color, big: r.judgement === 'PERFECT' });
+  pulses.push({ born: wall, color, big: r.judgement === 'PERFECT', lane: r.note.lane });
   if (r.judgement === 'PERFECT') {
     for (let i = 0; i < CONFIG.fx.particlesPerfect; i++) {
       // 見た目だけの乱数（曲や譜面には影響しない）
-      particles.push({ born: wall, angle: Math.random() * Math.PI * 2, speed: 0.1 + Math.random() * 0.25, life: 450 + Math.random() * 250, color });
+      particles.push({ born: wall, lane: r.note.lane, angle: Math.random() * Math.PI * 2, speed: 0.1 + Math.random() * 0.25, life: 450 + Math.random() * 250, color });
     }
     while (particles.length > CONFIG.fx.maxParticles) particles.shift();
   }
@@ -173,6 +181,7 @@ function onTap(eventTimeStamp) {
     born: wall,
     text: r.judgement,
     color,
+    lane: r.note.lane,
     sub: r.judgement === 'PERFECT' ? '' : r.delta < 0 ? 'EARLY' : 'LATE',
   });
   if (popups.length > 8) popups.shift();
@@ -188,8 +197,14 @@ stage.addEventListener(
   (e) => {
     if (e.target.closest('button')) return;
     e.preventDefault();
-    if (phase === 'playing') onTap(e.timeStamp);
-    else if (phase === 'calibrating') onCalibTap(e.timeStamp);
+    if (phase === 'playing') {
+      if (rings === 2) {
+        // 2リング: リングの中（の少し外まで）をタップ。それ以外は無視
+        const rect = $('cv').getBoundingClientRect();
+        const lane = hitRing(renderer.layoutFor(2), e.clientX - rect.left, e.clientY - rect.top);
+        if (lane !== null) onTap(e.timeStamp, lane);
+      } else onTap(e.timeStamp);
+    } else if (phase === 'calibrating') onCalibTap(e.timeStamp);
     else if (phase === 'over') onRetryInput();
   },
   { passive: false },
@@ -198,9 +213,17 @@ for (const ev of ['contextmenu', 'gesturestart', 'dblclick']) {
   stage.addEventListener(ev, (e) => e.preventDefault());
 }
 window.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || e.repeat) return;
+  if (e.repeat) return;
+  const keyLane = CONFIG.rings.keys.indexOf(e.code);
+  if (keyLane >= 0 && phase === 'playing' && rings === 2) {
+    onTap(e.timeStamp, keyLane); // PC: F=左リング、J=右リング
+    return;
+  }
+  if (e.code !== 'Space') return;
   e.preventDefault();
-  if (phase === 'playing') onTap(e.timeStamp);
+  if (phase === 'playing') {
+    if (rings === 1) onTap(e.timeStamp);
+  }
   else if (phase === 'calibrating') onCalibTap(e.timeStamp);
   else if (phase === 'over') onRetryInput();
   else if (phase === 'title') startGame();
@@ -209,6 +232,10 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'Space') e.preventDefault(); // フォーカス中のボタンがSpaceで押されないように
 });
 $('play').addEventListener('click', startGame);
+$('mode').addEventListener('click', () => {
+  rings = platform.save.update({ rings: platform.save.get().rings === 2 ? 1 : 2 }).rings;
+  refreshTitle();
+});
 $('calib-open').addEventListener('click', openCalibration);
 $('calib-done').addEventListener('click', closeCalibration);
 $('calib-retry').addEventListener('click', beginCalibRun);
@@ -253,7 +280,7 @@ function frame() {
   if (phase === 'playing') {
     for (const e of session.update(t)) {
       if (e.type === 'miss') {
-        popups.push({ born: wall, text: 'MISS', color: JUDGE_COLOR.MISS, sub: '' });
+        popups.push({ born: wall, text: 'MISS', color: JUDGE_COLOR.MISS, sub: '', lane: e.note.lane });
       } else if (e.type === 'over' || e.type === 'clear') {
         finish();
       }
@@ -274,7 +301,7 @@ function frame() {
     $('calib-dot').classList.toggle('on', calib.clicks.some((c) => now >= c && now < c + 0.09));
     if (!calib.done && now > calib.endAt) finishCalibRun();
   }
-  renderer.draw({ phase, songTime: t, song, session, popups, pulses, particles, banners, pulse, level, wall });
+  renderer.draw({ phase, rings, taps: tapStamps, songTime: t, song, session, popups, pulses, particles, banners, pulse, level, wall });
 }
 
 new ResizeObserver(() => renderer.resize()).observe($('cv'));
@@ -297,5 +324,9 @@ if (params.has('debug')) {
     },
     songTime,
     audio,
+    get rings() {
+      return rings;
+    },
+    layout: () => renderer.layoutFor(rings),
   };
 }

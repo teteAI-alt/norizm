@@ -22,10 +22,10 @@ export class Session {
     this.endTime = song.duration + cfg.timing.endMarginSec;
   }
 
-  /** タップ。t はタップした時刻（曲の時刻・補正済み）。命中すれば結果を、無視なら null。 */
-  tap(t) {
+  /** タップ。t はタップした時刻（曲の時刻・補正済み）、lane はタップしたリング（1リングなら省略）。命中すれば結果を、無視なら null。 */
+  tap(t, lane) {
     if (this.state !== 'playing') return null;
-    const r = this.judge.tap(t);
+    const r = this.judge.tap(t, lane);
     if (!r) return null;
     this.counts[r.judgement]++;
     this.combo++;

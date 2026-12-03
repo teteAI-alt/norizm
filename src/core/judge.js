@@ -39,9 +39,10 @@ export class Judge {
   /**
    * タップ。窓の中にある未判定の光のうち、最も近い1つだけを判定する。
    * どの光にも届かないタップは null（無視。MISSにはしない）。
+   * lane を渡すと、そのリング(レーン)の光だけを対象にする。省略すると全部（1リングモード）。
    * @returns {{index:number, judgement:string, delta:number}|null}
    */
-  tap(t) {
+  tap(t, lane) {
     const { goodMs, boundaryEpsMs } = this.cfg;
     const reach = (goodMs + boundaryEpsMs) / 1000;
     let best = -1;
@@ -50,6 +51,7 @@ export class Judge {
       const d = t - this.notes[i].time;
       if (d < -reach) break; // 以降はもっと先の光
       if (this.done[i]) continue;
+      if (lane !== undefined && (this.notes[i].lane ?? 0) !== lane) continue;
       const a = Math.abs(d);
       if (a <= reach && a < bestAbs) {
         best = i;
