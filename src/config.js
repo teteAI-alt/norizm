@@ -1,0 +1,72 @@
+// 調整用の数値はすべてここ。プレイテストで触るのはこのファイルだけにする。
+// （時間は特記がなければ秒。ミリ秒のものは名前に Ms が付く）
+
+function deepFreeze(o) {
+  for (const v of Object.values(o)) if (v && typeof v === 'object') deepFreeze(v);
+  return Object.freeze(o);
+}
+
+export const CONFIG = deepFreeze({
+  // --- 判定（タップ時刻と光の時刻のずれ。境界は含む＝40.0msちょうどはPERFECT）
+  judge: {
+    perfectMs: 40,
+    greatMs: 80,
+    goodMs: 120,
+    sweepGraceMs: 30, // 見逃し(MISS)確定を、窓が閉じてからさらにこれだけ待つ（入力イベントの遅延対策）
+    boundaryEpsMs: 0.001, // 浮動小数の誤差で境目がぶれないための許容
+  },
+
+  // --- スコア
+  score: {
+    points: { PERFECT: 100, GREAT: 50, GOOD: 20 },
+    comboPerStep: 10, // コンボがこの数増えるごとに倍率が上がる
+    multiplierPerStep: 0.1,
+    maxMultiplier: 2.0,
+  },
+
+  life: { maxMiss: 3 }, // MISSがこの回数たまるとゲームオーバー
+
+  // --- 時間まわり
+  timing: {
+    approachSec: 1.4, // 光が見え始めてからリングに届くまで（全テンポ共通＝十分見える時間）
+    startDelaySec: 0.25, // PLAY後、曲が始まるまでの余裕
+    endMarginSec: 0.8, // 曲の最後のあと、クリア扱いにするまでの余裕
+    retryLockMs: 500, // ゲームオーバー直後にリトライ入力を受け付けない時間
+    resumeCountdownSec: 3, // タブ復帰後のカウント
+    inputMaxAgeMs: 250, // タップイベントの時刻をさかのぼって補正する上限
+  },
+
+  // --- 曲の骨格
+  song: {
+    bars: 56, // 本編の小節数（カウントインは含まない）
+    countInBars: 1,
+    beatsPerBar: 4,
+    ticksPerBeat: 12, // 1拍=12分割（4分・8分・3連符・16分を同じ目盛りで扱える）
+    bpmStart: [96, 106], // 曲頭のテンポ（種ごとにこの範囲から選ぶ）
+    bpmEnd: [150, 160], // 曲終盤のテンポ
+  },
+
+  // --- 譜面と難易度
+  chart: {
+    minGapMs: 150, // 光と光の最低間隔（これより近い連続は作らない）
+    maxDensityIncrease: 3, // 前の小節より1小節で増やせる光の数の上限（密度の急上昇を防ぐ）
+    maxTempoStepPerBar: 2, // 1小節あたりのテンポ変化の上限(BPM)
+    // 難易度の段階が始まる曲の進行度(0..1)。順に 4分 → 8分 → 3連符 → 裏拍
+    tierStarts: [0, 0.18, 0.42, 0.65],
+    variationFrom: 0.3, // この進行度からリズムに変化をつけ始める
+    variationTo: 0.7, // この進行度で変化の確率が最大になる
+    variationMax: 0.6, // 変化の確率の最大値
+  },
+
+  // --- 音（ミックス）
+  audio: {
+    masterGain: 0.8,
+    songFadeSec: 0.35,
+  },
+
+  // --- タイミング補正（STEP 4で調整UIを付ける。値の保存と適用の経路だけ用意済み）
+  calibration: { defaultMs: 0, minMs: -300, maxMs: 300 },
+
+  // --- 保存
+  storage: { key: 'norizm.save.v1' },
+});
