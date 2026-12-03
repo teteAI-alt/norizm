@@ -79,6 +79,27 @@ export function createRenderer(canvas) {
       g.arc(ring.x, ring.y, ring.r * (1 + press * 0.05), 0, Math.PI * 2);
       g.stroke();
     });
+    // 解放した追加リング（見た目だけ。判定のリングより細く、外側に重ねる）。
+    // 鳴っている楽器の層が増えるほど、内側から順に明るくなる。拍に合わせて少し揺れる。
+    const extra = v.extraRings || 0;
+    if (extra > 0) {
+      const lit = v.session ? v.session.energy.activeLayers().length : 0;
+      const colors = ['#3a7bff', '#9b5cff', '#ff3df2'];
+      rings.forEach((ring) => {
+        for (let k = 1; k <= extra; k++) {
+          const on = lit >= k;
+          g.globalAlpha = 0.22 + (on ? 0.33 : 0) + pulse * 0.3;
+          g.strokeStyle = colors[(k - 1) % colors.length];
+          g.lineWidth = Math.max(1.5, u * 0.004);
+          glow(colors[(k - 1) % colors.length], on ? 10 : 4);
+          g.beginPath();
+          g.arc(ring.x, ring.y, ring.r * (1 + CONFIG.unlocks.ringStep * k), 0, Math.PI * 2);
+          g.stroke();
+        }
+      });
+      g.globalAlpha = 1;
+      glow('transparent', 0);
+    }
     // 波紋（PERFECTは大きく2重）
     for (const p of v.pulses) {
       const ring = rings[p.lane || 0] || rings[0];

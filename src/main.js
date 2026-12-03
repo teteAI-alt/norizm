@@ -4,6 +4,7 @@ import { generateSong } from './core/composer.js';
 import { Session } from './core/session.js';
 import { applyResult, bestKeys } from './core/records.js';
 import { hitRing } from './core/layout.js';
+import { unlockedRings, nextUnlock, newlyUnlocked } from './core/unlocks.js';
 import { milestoneAt } from './core/layers.js';
 import { beatPhase, beatPulse } from './core/beat.js';
 import { estimateOffset, clampOffset } from './core/calibration.js';
@@ -48,6 +49,9 @@ const show = (id, on) => $(id).classList.toggle('hidden', !on);
 function refreshTitle() {
   const sv = platform.save.get();
   $('best').textContent = sv[bestKeys(sv.rings)[0]];
+  const n = unlockedRings(sv);
+  const next = nextUnlock(sv);
+  $('unlock').textContent = `RINGS ${'●'.repeat(n)}${'○'.repeat(CONFIG.unlocks.ringScores.length - n)}${next ? `  次: ${next.toLocaleString()}点` : '  すべて解放'}`;
   $('mode').textContent = `MODE: ${sv.rings} RING${sv.rings === 2 ? 'S' : ''}`;
   $('sound').textContent = `SOUND: ${platform.audio.isEnabled() ? 'ON' : 'OFF'}`;
   $('calib-open').textContent = `TIMING: ${fmtMs(platform.save.get().calibrationMs)}`;
@@ -134,8 +138,10 @@ function finish() {
   phase = 'over';
   overAt = performance.now();
   const result = { score: session.score, maxCombo: session.maxCombo };
-  const { save, newBest } = applyResult(platform.save.get(), result, rings);
+  const before = platform.save.get();
+  const { save, newBest } = applyResult(before, result, rings);
   platform.save.update(save);
+  const unlockedNow = newlyUnlocked(before, save);
   platform.postScore(result.score);
   $('over-title').textContent = session.state === 'cleared' ? 'CLEAR!' : 'GAME OVER';
   $('over-score').textContent = session.score;
@@ -147,6 +153,7 @@ function finish() {
   $('c-miss').textContent = session.counts.MISS;
   $('over-seed').textContent = `SEED ${song.seed} · ${rings} RING${rings === 2 ? 'S' : ''}`;
   show('new-best', newBest);
+  show('new-ring', unlockedNow > 0);
   show('over', true);
   $('retry').classList.add('locked');
   setTimeout(() => $('retry').classList.remove('locked'), CONFIG.timing.retryLockMs);
@@ -301,7 +308,7 @@ function frame() {
     $('calib-dot').classList.toggle('on', calib.clicks.some((c) => now >= c && now < c + 0.09));
     if (!calib.done && now > calib.endAt) finishCalibRun();
   }
-  renderer.draw({ phase, rings, taps: tapStamps, songTime: t, song, session, popups, pulses, particles, banners, pulse, level, wall });
+  renderer.draw({ phase, rings, extraRings: unlockedRings(platform.save.get()), taps: tapStamps, songTime: t, song, session, popups, pulses, particles, banners, pulse, level, wall });
 }
 
 new ResizeObserver(() => renderer.resize()).observe($('cv'));

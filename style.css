@@ -43,3 +43,7 @@ button.sub { border-color: var(--purple); box-shadow: 0 0 8px var(--purple); pad
 #calib .row { color: #9fb3ff; font-size: 14px; letter-spacing: .06em; margin: 0; }
 #calib .hint { font-size: 11px; color: #667; max-width: 280px; }
 .adjust { display: flex; gap: 10px; }
+.unlock { margin: 0; color: var(--purple); font-size: 12px; letter-spacing: .1em; }
+#new-ring { color: #fff; background: linear-gradient(90deg, var(--blue), var(--purple));
+  padding: 4px 18px; border-radius: 999px; font-weight: 800; letter-spacing: .15em; font-size: 13px;
+  box-shadow: 0 0 18px var(--purple); }
