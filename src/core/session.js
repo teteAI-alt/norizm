@@ -3,6 +3,7 @@
 import { CONFIG } from '../config.js';
 import { Judge } from './judge.js';
 import { pointsFor } from './score.js';
+import { Energy } from './layers.js';
 
 export class Session {
   constructor(song, cfg = CONFIG) {
@@ -17,6 +18,7 @@ export class Session {
     this.maxCombo = 0;
     this.misses = 0;
     this.counts = { PERFECT: 0, GREAT: 0, GOOD: 0, MISS: 0 };
+    this.energy = new Energy(cfg.energy);
     this.endTime = song.duration + cfg.timing.endMarginSec;
   }
 
@@ -31,6 +33,7 @@ export class Session {
     const gain = pointsFor(r.judgement, this.combo, this.cfg.score);
     this.score += gain;
     this.noteStates[r.index] = r.judgement;
+    this.energy.hit(r.judgement);
     return { type: 'hit', note: this.song.notes[r.index], ...r, gain, combo: this.combo };
   }
 
@@ -42,6 +45,7 @@ export class Session {
       this.counts.MISS++;
       this.misses++;
       this.combo = 0;
+      this.energy.miss();
       this.noteStates[m.index] = 'MISS';
       events.push({ type: 'miss', note: this.song.notes[m.index], index: m.index });
       if (this.misses >= this.cfg.life.maxMiss) {

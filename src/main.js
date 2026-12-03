@@ -3,6 +3,8 @@ import { CONFIG } from './config.js';
 import { generateSong } from './core/composer.js';
 import { Session } from './core/session.js';
 import { applyResult } from './core/records.js';
+import { milestoneAt } from './core/layers.js';
+import { beatPhase, beatPulse } from './core/beat.js';
 import { createAudio } from './audio.js';
 import { createRenderer, JUDGE_COLOR } from './render.js';
 import { platform } from './platform.js';
@@ -24,6 +26,9 @@ let firstSeed = params.has('seed') ? params.get('seed') : null; // ?seed=… は
 let resumeToken = 0;
 const popups = [];
 const pulses = [];
+const particles = [];
+const banners = [];
+let layerKey = '';
 
 const randomSeed = () => {
   const a = new Uint32Array(1);
@@ -52,6 +57,9 @@ async function startGame() {
   session = new Session(song, CONFIG);
   popups.length = 0;
   pulses.length = 0;
+  particles.length = 0;
+  banners.length = 0;
+  layerKey = '';
   songStart = audio.now() + CONFIG.timing.startDelaySec;
   audio.startSong(song, songStart);
   phase = 'playing';
@@ -94,7 +102,15 @@ function onTap(eventTimeStamp) {
   }
   audio.playLead(r.note.midi); // 成功した光の音だけが鳴る
   const color = JUDGE_COLOR[r.judgement];
-  pulses.push({ born: wall, color });
+  pulses.push({ born: wall, color, big: r.judgement === 'PERFECT' });
+  if (r.judgement === 'PERFECT') {
+    for (let i = 0; i < CONFIG.fx.particlesPerfect; i++) {
+      // 見た目だけの乱数（曲や譜面には影響しない）
+      particles.push({ born: wall, angle: Math.random() * Math.PI * 2, speed: 0.1 + Math.random() * 0.25, life: 450 + Math.random() * 250, color });
+    }
+    while (particles.length > CONFIG.fx.maxParticles) particles.shift();
+  }
+  if (milestoneAt(r.combo)) banners.push({ born: wall, combo: r.combo });
   popups.push({
     born: wall,
     text: r.judgement,
@@ -173,7 +189,17 @@ function frame() {
       }
     }
   }
-  renderer.draw({ phase, songTime: t, song, session, popups, pulses, wall });
+  // 盛り上がり: エネルギーが変わって鳴らす層が増減したときだけ、音を切り替える
+  if (session && phase === 'playing') {
+    const key = session.energy.activeLayers().join(',');
+    if (key !== layerKey) {
+      layerKey = key;
+      audio.setLayers(session.energy.activeLayers());
+    }
+  }
+  const pulse = song && phase === 'playing' ? beatPulse(beatPhase(song, t)) : 0;
+  const level = session ? session.energy.level() : 0;
+  renderer.draw({ phase, songTime: t, song, session, popups, pulses, particles, banners, pulse, level, wall });
 }
 
 new ResizeObserver(() => renderer.resize()).observe($('cv'));

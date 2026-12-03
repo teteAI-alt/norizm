@@ -13,6 +13,8 @@ export function createAudio({ enabled = true } = {}) {
   let master = null;
   let noise = null;
   let bus = null; // 曲ごとの出力。止めるときにまとめて消す
+  let layerNodes = {}; // 楽器の層ごとの音量。drums以外は盛り上がりに応じて入り・抜ける
+  let cur = null; // いま発音中の音の出力先（層のノード）
   let song = null;
   let songStart = 0;
   let idx = 0;
@@ -38,7 +40,7 @@ export function createAudio({ enabled = true } = {}) {
     return ctx;
   }
 
-  const out = () => bus || master;
+  const out = () => cur || bus || master;
 
   function tone({ type = 'sine', freq, t, dur, peak, attack = 0.005, filter, freqEnd }) {
     const o = ctx.createOscillator();
@@ -82,6 +84,7 @@ export function createAudio({ enabled = true } = {}) {
       hiss({ t, dur: 0.16, peak: 0.35 * e.vel, hp: 1800 });
       tone({ type: 'triangle', freq: 210, t, dur: 0.1, peak: 0.25 * e.vel, attack: 0.002 });
     },
+    arp: (e, t) => tone({ type: 'square', freq: hz(e.midi), t, dur: e.dur, peak: 0.045, attack: 0.004, filter: 4200 }),
     hat: (e, t) => hiss({ t, dur: 0.05, peak: 0.12 * e.vel, hp: 7500 }),
     bass: (e, t) => tone({ type: 'sawtooth', freq: hz(e.midi), t, dur: e.dur, peak: 0.28, attack: 0.01, filter: 380 }),
     chord: (e, t) => {
@@ -107,7 +110,11 @@ export function createAudio({ enabled = true } = {}) {
       const t = songStart + e.time;
       if (t >= horizon) break;
       idx++;
-      if (t >= ctx.currentTime - 0.03) voices[e.kind]?.(e, Math.max(t, ctx.currentTime));
+      if (t >= ctx.currentTime - 0.03) {
+        cur = layerNodes[e.layer] || null;
+        voices[e.kind]?.(e, Math.max(t, ctx.currentTime));
+        cur = null;
+      }
     }
   }
 
@@ -139,6 +146,13 @@ export function createAudio({ enabled = true } = {}) {
       if (ctx) {
         bus = ctx.createGain();
         bus.connect(master);
+        layerNodes = {};
+        for (const id of new Set(newSong.backing.map((e) => e.layer))) {
+          const g = ctx.createGain();
+          g.gain.value = id === 'drums' ? 1 : 0; // 最初は土台(drums)だけ
+          g.connect(bus);
+          layerNodes[id] = g;
+        }
         timer = setInterval(pump, PUMP_MS);
         pump();
       }
@@ -153,6 +167,14 @@ export function createAudio({ enabled = true } = {}) {
         setTimeout(() => old.disconnect(), (fadeSec + 0.5) * 1000);
       }
       bus = null;
+    },
+    /** 鳴らす層を切り替える（drums は常に鳴る）。予約済みの音は全層ぶんあるので、拍がずれずに入る。 */
+    setLayers(active) {
+      if (!ctx) return;
+      const on = new Set(active);
+      for (const [id, g] of Object.entries(layerNodes)) {
+        g.gain.setTargetAtTime(id === 'drums' || on.has(id) ? 1 : 0, ctx.currentTime, CONFIG.energy.layerFadeSec / 3);
+      }
     },
     playLead,
     suspend: () => (ctx && ctx.state === 'running' ? ctx.suspend() : Promise.resolve()),

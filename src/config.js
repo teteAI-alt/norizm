@@ -58,6 +58,31 @@ export const CONFIG = deepFreeze({
     variationMax: 0.6, // 変化の確率の最大値
   },
 
+  // --- 盛り上がり（STEP 3）。エネルギーは命中で増え、MISSで減る。しきい値を超えた楽器の層が鳴る。
+  energy: {
+    gain: { PERFECT: 1, GREAT: 0.7, GOOD: 0.4 },
+    missLoss: 14, // MISSで減る量（満タン付近なら層が1つ抜ける程度）
+    max: 40,
+    // 層の追加順としきい値（drums=キック・ハットは常に鳴る）
+    layers: [
+      { id: 'snare', at: 3 },
+      { id: 'bass', at: 8 },
+      { id: 'chord', at: 16 },
+      { id: 'arp', at: 28 }, // 高音のメロディ
+    ],
+    layerFadeSec: 0.12,
+  },
+
+  // --- 演出（STEP 3）。強い点滅は避ける（光に敏感な人への配慮）。
+  fx: {
+    milestones: [10, 25, 50, 100], // コンボの節目
+    beatGlow: 0.35, // 拍に合わせたリング・背景の明るさの揺れ（0..1）
+    particlesPerfect: 14,
+    rippleMs: 450,
+    milestoneMs: 900,
+    maxParticles: 120,
+  },
+
   // --- 音（ミックス）
   audio: {
     masterGain: 0.8,

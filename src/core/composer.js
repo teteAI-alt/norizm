@@ -156,21 +156,26 @@ export function generateSong(seedInput, cfg = CONFIG) {
     const at = (beat) => bar.start + beat * bar.beatDur;
     if (bar.playIndex < 0) {
       for (let b = 0; b < S.beatsPerBar; b++) {
-        backing.push({ time: at(b), kind: 'kick', vel: 0.7 });
-        backing.push({ time: at(b + 0.5), kind: 'hat', vel: 0.5 });
+        backing.push({ time: at(b), kind: 'kick', layer: 'drums', vel: 0.7 });
+        backing.push({ time: at(b + 0.5), kind: 'hat', layer: 'drums', vel: 0.5 });
       }
       continue;
     }
     for (let b = 0; b < S.beatsPerBar; b++) {
-      backing.push({ time: at(b), kind: b % 2 === 0 ? 'kick' : 'snare', vel: 1 });
-      backing.push({ time: at(b), kind: 'hat', vel: 0.5 });
-      backing.push({ time: at(b + 0.5), kind: 'hat', vel: 0.8 });
+      backing.push(
+        b % 2 === 0
+          ? { time: at(b), kind: 'kick', layer: 'drums', vel: 1 }
+          : { time: at(b), kind: 'snare', layer: 'snare', vel: 1 },
+      );
+      backing.push({ time: at(b), kind: 'hat', layer: 'drums', vel: 0.5 });
+      backing.push({ time: at(b + 0.5), kind: 'hat', layer: 'drums', vel: 0.8 });
     }
     const bassRoot = 36 + pcs[0];
-    backing.push({ time: at(0), kind: 'bass', midi: bassRoot, dur: bar.beatDur * 1.8 });
+    backing.push({ time: at(0), kind: 'bass', layer: 'bass', midi: bassRoot, dur: bar.beatDur * 1.8 });
     backing.push({
       time: at(2),
       kind: 'bass',
+      layer: 'bass',
       midi: rngBack.chance(0.3) ? bassRoot + 7 : bassRoot,
       dur: bar.beatDur * 1.8,
     });
@@ -179,9 +184,15 @@ export function generateSong(seedInput, cfg = CONFIG) {
     backing.push({
       time: at(0),
       kind: 'chord',
+      layer: 'chord',
       midis: [r, third, r + 7],
       dur: bar.beatDur * S.beatsPerBar * 0.97,
     });
+    // 高音のメロディの層: コードの構成音を8分音符で上昇・下降する（プレイヤーが叩く光とは別）
+    const arpPool = [r + 24, third + 24, r + 31, third + 24];
+    for (let k = 0; k < S.beatsPerBar * 2; k++) {
+      backing.push({ time: at(k / 2), kind: 'arp', layer: 'arp', midi: arpPool[k % arpPool.length], dur: bar.beatDur * 0.4 });
+    }
   }
   backing.sort((a, b) => a.time - b.time);
 
