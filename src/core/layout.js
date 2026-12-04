@@ -14,7 +14,8 @@ export function ringLayout(W, H, rings) {
     const y = H * 0.64;
     return { rings: [{ x: W * 0.27, y, r }, { x: W * 0.73, y, r }], spawnR: y - H * 0.14, fromAbove: true };
   }
-  return { rings: [{ x: W / 2, y: H * 0.5, r: u * 0.16 }], spawnR: u * 0.47, fromAbove: false };
+  // 光は真上から落ちてくる。出現位置は画面の上のほう（スコア表示の下）
+  return { rings: [{ x: W / 2, y: H * 0.5, r: u * 0.16 }], spawnR: H * 0.36, fromAbove: false };
 }
 
 /**

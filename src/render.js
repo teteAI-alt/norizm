@@ -35,8 +35,6 @@ export function createRenderer(canvas) {
     g.globalAlpha = 1;
   }
 
-  const frac = (x) => x - Math.floor(x);
-
   /**
    * @param v {{phase:string, rings:1|2, songTime:number, song?:object, session?:object, popups:object[], pulses:object[],
    *            particles:object[], banners:object[], taps:number[], pulse:number, level:number, wall:number}}
@@ -135,41 +133,42 @@ export function createRenderer(canvas) {
     const { session, song } = v;
     if (session && song) {
       const approach = CONFIG.timing.approachSec;
-      const size = u * 0.032;
-      // 光（ノーツ）。位置は曲の時刻から直接決める: リングに重なる瞬間が判定の時刻。
+      // 光（ノーツ）: 判定のリングと同じ大きさの円。外側から流れてきて、リングにぴったり重なる瞬間が判定の時刻。
+      // 位置は曲の時刻から直接決める。重なって密になっても見分けられるよう、塗りは薄く、輪郭で見せる。
+      const visible = [];
       for (let i = 0; i < song.notes.length; i++) {
         const n = song.notes[i];
         const st = session.noteStates[i];
         if (st && st !== 'MISS') continue; // 命中済みは消える
         const dt = n.time - v.songTime;
         if (dt > approach) break;
-        const missed = st === 'MISS';
         if (dt < -0.4) continue;
+        visible.push({ n, dt, missed: st === 'MISS' });
+      }
+      // 遠い光から描き、リングに近い（これから叩く）光を一番手前にする
+      for (let k = visible.length - 1; k >= 0; k--) {
+        const { n, dt, missed } = visible[k];
         const ring = rings[n.lane || 0] || rings[0];
-        const r = Math.max(ring.r * 0.25, ring.r + (layout.spawnR - ring.r) * (dt / approach));
-        // 1リング: あらゆる方向から。2リング: 上から（指で隠れにくい）
-        const ang = two
-          ? -Math.PI / 2 + (frac(n.id * 0.618034) - 0.5) * 0.6
-          : n.id * 2.399963 + (song.seed % 360) * 0.0174533;
-        const x = ring.x + Math.cos(ang) * r;
-        const y = ring.y + Math.sin(ang) * r;
+        const dist = Math.max(0, ring.r + (layout.spawnR - ring.r) * (dt / approach)); // リング中心から光の中心まで
+        // 真上から落ちてくる（同じ大きさの円が重なっても、順番が読み取れる。2リングでは指で隠れにくい）
+        const x = ring.x;
+        const y = ring.y - dist;
         const fadeIn = Math.min(1, (approach - dt) / 0.25);
         const fadeOut = dt < 0 ? Math.max(0, 1 + dt / 0.4) : 1;
-        g.globalAlpha = fadeIn * fadeOut * (missed ? 0.5 : 1);
         const color = missed ? JUDGE_COLOR.MISS : NEON[n.id % NEON.length];
+        const near = dt >= 0 ? 1 - Math.min(1, dt / approach) : 1; // リングに近いほど濃く
+        g.globalAlpha = fadeIn * fadeOut * (missed ? 0.5 : 0.2 + 0.8 * near * near); // 遠い円は薄く、これから叩く円を一番はっきり
         g.fillStyle = color;
-        glow(color, 14);
+        g.strokeStyle = color;
+        g.lineWidth = Math.max(2.5, u * 0.01);
+        glow(color, 10);
         g.beginPath();
-        const kind = n.id % 3;
-        if (kind === 0) g.arc(x, y, size, 0, Math.PI * 2);
-        else if (kind === 1) g.rect(x - size, y - size, size * 2, size * 2);
-        else {
-          g.moveTo(x, y - size * 1.2);
-          g.lineTo(x + size * 1.1, y + size * 0.9);
-          g.lineTo(x - size * 1.1, y + size * 0.9);
-          g.closePath();
-        }
+        g.arc(x, y, ring.r, 0, Math.PI * 2);
+        g.save();
+        g.globalAlpha *= 0.1;
         g.fill();
+        g.restore();
+        g.stroke();
         glow('transparent', 0);
         g.globalAlpha = 1;
       }
@@ -177,7 +176,7 @@ export function createRenderer(canvas) {
       // HUD
       text(String(session.score), cx, u * 0.12, u * 0.09, '#fff');
       if (session.combo > 1) {
-        const comboY = two ? H * 0.2 : cy - ringR * 2.4;
+        const comboY = two ? H * 0.2 : cy + ringR * 2.9; // 1リングは、円が落ちてくる上側を避けてリングの下に出す
         text(`${session.combo}`, cx, comboY, u * 0.08, '#ff3df2');
         text('COMBO', cx, comboY + u * 0.06, u * 0.032, '#9b5cff');
       }
@@ -218,7 +217,7 @@ export function createRenderer(canvas) {
       if (k < 0 || k > 1) continue;
       const scale = 1 + 0.25 * Math.max(0, 1 - k * 4);
       glow('#ff3df2', 20);
-      text(`${p.combo} COMBO`, cx, two ? H * 0.3 : cy - ringR * 3.6, u * 0.085 * scale, '#fff', 'center', Math.min(1, (1 - k) * 2));
+      text(`${p.combo} COMBO`, cx, two ? H * 0.3 : cy + ringR * 4.4, u * 0.085 * scale, '#fff', 'center', Math.min(1, (1 - k) * 2));
       glow('transparent', 0);
     }
 
