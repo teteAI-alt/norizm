@@ -1,0 +1,11 @@
+{
+  "name": "norizm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "NORIZM - ワンタップ型ネオンリズムゲーム",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test"
+  }
+}
